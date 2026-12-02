@@ -1,8 +1,10 @@
 {% extends "planner/base.html" %}
 {% block title %}Заявка на мастер-классы{% endblock %}
 {% block content %}
-<h1>Заявка на мастер-классы</h1>
-<form method="post" novalidate>
+<div class="request-hero">
+  <h1>Заявка на мастер-классы</h1>
+</div>
+<form method="post" class="request-form" novalidate>
   {% csrf_token %}
   {% include "planner/_request_form_body.html" %}
   <button type="submit">Отправить заявку</button>
