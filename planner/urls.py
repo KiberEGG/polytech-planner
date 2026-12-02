@@ -30,6 +30,9 @@ urlpatterns = [
     path("staff/catalog/<str:kind>/<int:pk>/", catalog.catalog_edit, name="catalog_edit"),
     path("staff/catalog/<str:kind>/<int:pk>/delete/", catalog.catalog_delete, name="catalog_delete"),
     path("staff/settings/", staff_views.schedule_settings, name="schedule_settings"),
+    path("staff/certs/", staff_views.certs_print, name="certs_print"),
+    path("staff/certs/template.xlsx", staff_views.certs_template_xlsx, name="certs_template_xlsx"),
+    path("staff/certs/template.csv", staff_views.certs_template_csv, name="certs_template_csv"),
     # Расписание.
     path("staff/", staff_views.schedule_grid, name="grid"),
     path("staff/report/<str:kind>/", staff_views.report, name="report"),

@@ -1,0 +1,539 @@
+{% extends "planner/staff/base.html" %}
+{% load static %}
+{% block title %}Печать дипломов и сертификатов{% endblock %}
+{% block head %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous"></script>
+<style>
+.certs-workspace{max-width:1080px;margin:0 auto;padding:0 0 140px}
+:root{--bg:#f6f4ef;--card:#fff;--text:#1d2433;--muted:#5d6577;--accent:#3461bc;--accent-hover:#274ba0;--on-accent:#fff;--line:#dcd8cc;--err:#b3261e;--row:#f0eee7;--success:#2e7d32;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14161c;--card:#1d2029;--text:#eceef4;--muted:#a0a7b8;--accent:#7f9bff;--accent-hover:#9cb4ff;--on-accent:#0e1220;--line:#333847;--err:#ff8a80;--row:#252936;--success:#81c784}}
+:root[data-theme="dark"]{--bg:#14161c;--card:#1d2029;--text:#eceef4;--muted:#a0a7b8;--accent:#7f9bff;--accent-hover:#9cb4ff;--on-accent:#0e1220;--line:#333847;--err:#ff8a80;--row:#252936;--success:#81c784}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+.certs-page{background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:0 4px}
+.certs-page a.dl{display:inline-block;font:inherit;font-weight:600;padding:10px 16px;border-radius:10px;border:1px solid var(--accent);color:var(--accent);text-decoration:none}
+.certs-page a.dl:hover{background:var(--row)}
+.tag{display:inline-block;font-size:13px;color:var(--accent);border:1px solid var(--line);border-radius:99px;padding:3px 12px;font-weight:600}
+h1{font-size:clamp(26px,5vw,36px);line-height:1.15;margin:12px 0 8px}
+h2{font-size:17px;margin:0 0 12px}
+.lead{color:var(--muted);margin:0 0 20px;max-width:720px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px;box-shadow:0 1px 3px rgba(0,0,0,0.03)}
+.card.dragover{border-color:var(--accent);background:var(--row)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.field label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px;font-weight:500}
+select,input[type=search]{width:100%;font:inherit;padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+select:focus,input:focus{outline:2px solid var(--accent);outline-offset:1px}
+button{font:inherit;font-weight:600;padding:10px 16px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);cursor:pointer;transition:all .15s ease}
+button:hover:not(:disabled){background:var(--accent-hover);border-color:var(--accent-hover)}
+button.ghost{background:transparent;color:var(--accent)}
+button.ghost:hover:not(:disabled){background:var(--row)}
+button.pill{font-size:13px;padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-weight:500}
+button.pill.active{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+button.pill:hover:not(.active){border-color:var(--accent);color:var(--accent)}
+button.link{border:0;background:none;color:var(--text);padding:0;font-weight:600;text-align:left;text-decoration:underline;text-decoration-color:var(--line);cursor:pointer}
+button.link:hover{color:var(--accent)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--muted)}
+.err{color:var(--err);font-weight:500}
+.success{color:var(--success);font-weight:500}
+.presets{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
+.tablewrap{max-height:480px;overflow:auto;border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse;min-width:680px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:14px}
+th{position:sticky;top:0;background:var(--row);font-size:13px;color:var(--muted);z-index:2;font-weight:600}
+tr:hover td{background:var(--row)}
+td:first-child,th:first-child{width:38px;text-align:center}
+.badge{display:inline-block;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:600}
+.badge-winner{background:#e8f0fe;color:#1a73e8}
+.badge-prizer{background:#e6f4ea;color:#137333}
+.badge-part{background:#f1f3f4;color:#5f6368}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:14px 20px calc(14px + env(safe-area-inset-bottom,0px));box-shadow:0 -4px 16px rgba(0,0,0,0.06);z-index:10}
+.bar .in{max-width:1080px;margin:0 auto;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.bar .count{font-weight:700;margin-right:auto;font-size:15px}
+.bar .progress{color:var(--accent);font-weight:600}
+dialog{border:1px solid var(--line);border-radius:16px;padding:16px;background:var(--card);color:var(--text);width:min(960px,95vw);box-shadow:0 12px 32px rgba(0,0,0,0.25)}
+dialog::backdrop{background:rgba(0,0,0,.55);backdrop-filter:blur(2px)}
+dialog canvas{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
+
+#printArea{display:none}
+
+/* Стили печати: строго A4 альбомная, без отступов, по одному диплому на лист */
+@media print{
+  @page{
+    size: A4 landscape;
+    margin: 0;
+  }
+  *, *:before, *:after{
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    color-adjust: exact !important;
+  }
+  html, body{
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    width: 297mm !important;
+    height: 210mm !important;
+  }
+  body > *:not(#printArea){
+    display: none !important;
+  }
+  #printArea{
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .sheet{
+    width: 297mm !important;
+    height: 209.4mm !important; /* На 0.6мм меньше 210мм для исключения пустых страниц */
+    max-height: 209.4mm !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    overflow: hidden !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-sizing: border-box !important;
+    position: relative !important;
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+  }
+  .sheet:last-child{
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+  .sheet img{
+    display: block !important;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: fill !important;
+  }
+}
+</style>
+{% endblock %}
+{% block content %}
+<div class="certs-page">
+<section class="certs-workspace">
+  <span class="tag">Организаторам соревнований</span>
+  <h1>Печать дипломов и сертификатов</h1>
+  <p class="lead">Загрузите таблицу Excel (.xlsx) или CSV, примените любые комбинации фильтров, выберите участников и распечатайте дипломы пачкой прямо из браузера или скачайте один готовый многостраничный PDF.</p>
+
+  <div class="card" id="dropCard">
+    <h2>Файл с данными участников</h2>
+    <div class="row" style="margin-bottom:12px">
+      <a class="dl" href="{% url 'planner:certs_template_xlsx' %}">Скачать шаблон Excel</a>
+      <a class="dl" href="{% url 'planner:certs_template_csv' %}">Скачать шаблон CSV</a>
+    </div>
+    <div class="row">
+      <span id="dataMsg" class="muted">Выберите файл Excel (.xlsx) или перетащите его в это окно.</span>
+      <button class="ghost" id="pickFile" style="margin-left:auto">Выбрать файл (.xlsx, .xls, .csv)</button>
+      <input type="file" id="file" accept=".xlsx,.xls,.csv,text/csv,text/plain" hidden>
+    </div>
+  </div>
+
+  <div class="card" id="filtersCard" hidden>
+    <h2>Быстрые выборки и фильтры</h2>
+    <div class="presets">
+      <span class="muted" style="font-size:13px;margin-right:4px">Быстрый отбор:</span>
+      <button class="pill active" id="p_all">Все</button>
+      <button class="pill" id="p_winners">Победители (I место)</button>
+      <button class="pill" id="p_prizers">Призёры (II и III место)</button>
+      <button class="pill" id="p_diplomas">Все дипломы (I, II, III)</button>
+      <button class="pill" id="p_parts">Только участники (сертификаты)</button>
+      <button class="pill" id="p_reset" style="margin-left:auto;color:var(--err)">Сбросить все фильтры</button>
+    </div>
+    <div class="grid" id="filters"></div>
+    <div class="field" style="margin-top:14px">
+      <label for="q">Поиск по ФИО, команде или школе</label>
+      <input id="q" type="search" placeholder="Начните вводить фамилию, школу или название команды...">
+    </div>
+  </div>
+
+  <div class="card" id="designCard" hidden>
+    <h2>Шаблоны оформления</h2>
+    <div class="grid" id="designs"></div>
+  </div>
+
+  <div class="card" id="listCard" hidden>
+    <div class="row" style="margin-bottom:12px">
+      <h2 style="margin:0" id="summary"></h2>
+      <button class="ghost" id="all" style="margin-left:auto">Выбрать все показанные</button>
+      <button class="ghost" id="none">Снять выбор</button>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr>
+            <th><input type="checkbox" id="master" aria-label="Выбрать все показанные"></th>
+            <th>ФИО</th>
+            <th>Тип документа и статус</th>
+            <th>Тематика</th>
+            <th>Команда</th>
+            <th>Школа, класс</th>
+            <th>Дата</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="muted" style="margin:12px 0 0;font-size:13px">💡 Нажмите на любое ФИО для просмотра готового бланка. В диалоге печати браузера установите: формат <b>A4</b>, ориентация <b>Альбомная</b>, масштаб <b>100%</b>, поля <b>«Нет» (0)</b>.</p>
+  </div>
+</section>
+</div>
+{% endblock %}
+{% block scripts %}
+<div class="bar" id="bar" hidden>
+  <div class="in">
+    <span class="count" id="count"></span>
+    <span class="progress" id="progress"></span>
+    <button class="ghost" id="pdf" disabled>Скачать единый PDF</button>
+    <button id="print" disabled>Печать пачкой (Ctrl+P)</button>
+  </div>
+</div>
+
+<dialog id="dlg">
+  <canvas id="pv"></canvas>
+  <div class="row" style="margin-top:12px">
+    <span class="muted" id="pvname" style="font-weight:600"></span>
+    <button class="ghost" id="pvclose" style="margin-left:auto">Закрыть</button>
+  </div>
+</dialog>
+
+<div id="printArea"></div>
+
+<script src="{% static 'planner/certs/certs.js' %}"></script>
+<script>
+const $ = id => document.getElementById(id);
+
+// Расширенный список фильтров с поддержкой Даты и Команды
+const FILTERS = [
+  ["type", "Тип документа"],
+  ["award", "Статус награды"],
+  ["theme", "Тематика"],
+  ["date", "Дата"],
+  ["team", "Команда"],
+  ["school", "Школа"],
+  ["grade", "Класс"],
+  ["mentor", "Наставник"]
+];
+
+const typeOf = p => p.type || DOC_TYPES[awardGroup(p.award)];
+const val = (p, k) => k === "type" ? typeOf(p) : p[k];
+
+let ALL = [], shown = [], selected = new Set(), busy = false, lastUrls = [];
+const cache = new Map();
+const choice = {winner:"winner1", prizer:"prizer", part:"part-blue"};
+const variantFor = p => VARIANTS.find(v => v.id === choice[awardGroup(p.award)]) || VARIANTS[0];
+
+function el(tag, props, text){
+  const e = document.createElement(tag);
+  Object.assign(e, props || {});
+  if(text != null) e.textContent = text;
+  return e;
+}
+
+function setData(list, source){
+  ALL = list;
+  cache.clear();
+  selected = new Set();
+  $("dataMsg").className = "success";
+  $("dataMsg").textContent = "Успешно загружено: " + list.length + " участников (" + source + ")";
+  buildFilters();
+  buildDesigns();
+  ["filtersCard","designCard","listCard","bar"].forEach(id => $(id).hidden = false);
+  resetPresets();
+  applyFilters();
+}
+
+function buildFilters(){
+  const box = $("filters");
+  box.innerHTML = "";
+  FILTERS.forEach(([k, label]) => {
+    const vals = [...new Set(ALL.map(p => val(p, k)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru", {numeric: true}));
+    const f = el("div", {className: "field"});
+    const l = el("label", {htmlFor: "f_" + k}, label);
+    const s = el("select", {id: "f_" + k});
+    s.appendChild(el("option", {value: ""}, "Все"));
+    vals.forEach(v => s.appendChild(el("option", {value: v}, v)));
+    s.onchange = () => { resetPresets(); applyFilters(); };
+    f.append(l, s);
+    box.appendChild(f);
+  });
+  $("q").value = "";
+}
+
+function buildDesigns(){
+  const box = $("designs");
+  box.innerHTML = "";
+  ["winner","prizer","part"].forEach(g => {
+    const vs = VARIANTS.filter(v => v.group === g);
+    const f = el("div", {className: "field"});
+    f.appendChild(el("label", {htmlFor: "d_" + g}, DOC_TYPES[g]));
+    if(vs.length > 1){
+      const s = el("select", {id: "d_" + g});
+      vs.forEach(v => s.appendChild(el("option", {value: v.id}, v.label)));
+      s.value = choice[g];
+      s.onchange = () => { choice[g] = s.value; updateCount(); };
+      f.appendChild(s);
+    } else {
+      f.appendChild(el("div", {className: "muted"}, vs[0].label + " (один вариант)"));
+    }
+    box.appendChild(f);
+  });
+}
+
+function resetPresets(){
+  ["p_all","p_winners","p_prizers","p_diplomas","p_parts"].forEach(id => {
+    const btn = $(id);
+    if(btn) btn.classList.remove("active");
+  });
+}
+
+function setPreset(activeId, filterFn){
+  resetPresets();
+  if(activeId && $(activeId)) $(activeId).classList.add("active");
+  FILTERS.forEach(([k]) => { if($("f_" + k)) $("f_" + k).value = ""; });
+  $("q").value = "";
+  applyFilters(filterFn);
+}
+
+$("p_all").onclick = () => { $("p_all").classList.add("active"); applyFilters(); };
+$("p_winners").onclick = () => setPreset("p_winners", p => awardGroup(p.award) === "winner");
+$("p_prizers").onclick = () => setPreset("p_prizers", p => awardGroup(p.award) === "prizer");
+$("p_diplomas").onclick = () => setPreset("p_diplomas", p => awardGroup(p.award) === "winner" || awardGroup(p.award) === "prizer");
+$("p_parts").onclick = () => setPreset("p_parts", p => awardGroup(p.award) === "part");
+$("p_reset").onclick = () => {
+  FILTERS.forEach(([k]) => { if($("f_" + k)) $("f_" + k).value = ""; });
+  $("q").value = "";
+  resetPresets();
+  $("p_all").classList.add("active");
+  applyFilters();
+};
+
+function applyFilters(customFn){
+  const q = norm($("q").value);
+  shown = [];
+  ALL.forEach((p, i) => {
+    if(typeof customFn === "function" && !customFn(p)) return;
+    for(const [k] of FILTERS){
+      const sel = $("f_" + k);
+      if(sel && sel.value && val(p, k) !== sel.value) return;
+    }
+    if(q){
+      const textToSearch = norm(p.name + " " + p.team + " " + p.school + " " + p.theme);
+      if(!textToSearch.includes(q)) return;
+    }
+    shown.push(i);
+  });
+  selected = new Set(shown);
+  renderRows();
+}
+
+function renderRows(){
+  const body = $("rows");
+  body.innerHTML = "";
+  shown.forEach(i => {
+    const p = ALL[i], tr = el("tr");
+    const cb = el("input", {type: "checkbox", checked: selected.has(i)});
+    cb.onchange = () => {
+      cb.checked ? selected.add(i) : selected.delete(i);
+      updateCount();
+    };
+    const name = el("button", {className: "link", type: "button"}, p.name);
+    name.onclick = () => preview(p);
+
+    const grp = awardGroup(p.award);
+    const badgeClass = grp === "winner" ? "badge-winner" : grp === "prizer" ? "badge-prizer" : "badge-part";
+    const statusText = typeOf(p) + (p.award && p.award !== typeOf(p) ? " — " + p.award : "");
+
+    const t1 = el("td"); t1.appendChild(cb);
+    const t2 = el("td"); t2.appendChild(name);
+    const t3 = el("td");
+    const span = el("span", {className: "badge " + badgeClass}, statusText);
+    t3.appendChild(span);
+
+    tr.append(
+      t1,
+      t2,
+      t3,
+      el("td", {}, p.theme || "—"),
+      el("td", {}, p.team || "—"),
+      el("td", {}, (p.school || "") + (p.grade ? ", " + p.grade + " кл." : "")),
+      el("td", {}, p.date || "—")
+    );
+    body.appendChild(tr);
+  });
+
+  if(!shown.length){
+    const tr = el("tr");
+    const td = el("td", {colSpan: 7, className: "muted"}, "Ничего не найдено по заданным фильтрам.");
+    tr.appendChild(td);
+    body.appendChild(tr);
+  }
+  updateCount();
+}
+
+function updateCount(){
+  const n = selected.size;
+  $("master").checked = n > 0 && n === shown.length;
+  $("master").indeterminate = n > 0 && n < shown.length;
+  const by = {winner: 0, prizer: 0, part: 0};
+  selected.forEach(i => by[awardGroup(ALL[i].award)]++);
+  $("count").textContent = "К печати: " + n + " шт. (победители: " + by.winner + ", призёры: " + by.prizer + ", участники: " + by.part + ")";
+  $("summary").textContent = "Показано участников: " + shown.length + " из " + ALL.length;
+  $("print").disabled = $("pdf").disabled = busy || n === 0;
+}
+
+$("master").onchange = () => {
+  selected = $("master").checked ? new Set(shown) : new Set();
+  renderRows();
+};
+$("all").onclick = () => { selected = new Set(shown); renderRows(); };
+$("none").onclick = () => { selected = new Set(); renderRows(); };
+$("q").addEventListener("input", () => applyFilters());
+
+async function preview(p){
+  $("pvname").textContent = p.name + " (" + typeOf(p) + " - " + p.award + ")";
+  $("dlg").showModal();
+  await renderCert($("pv"), p, variantFor(p));
+}
+$("pvclose").onclick = () => $("dlg").close();
+
+function setBusy(b){
+  busy = b;
+  updateCount();
+}
+
+async function renderAll(){
+  const idxs = [...selected].sort((a, b) => a - b), out = [], c = document.createElement("canvas");
+  for(let n = 0; n < idxs.length; n++){
+    const p = ALL[idxs[n]], v = variantFor(p), key = idxs[n] + "|" + v.id;
+    let b = cache.get(key);
+    if(!b){
+      await renderCert(c, p, v);
+      b = await jpegBlob(c);
+      cache.set(key, b);
+    }
+    out.push(b);
+    const pct = Math.round(((n + 1) / idxs.length) * 100);
+    $("progress").textContent = "Рендерим: " + (n + 1) + " из " + idxs.length + " (" + pct + "%)...";
+    if(n % 2 === 1) await new Promise(r => setTimeout(r, 0));
+  }
+  return out;
+}
+
+// Печать прямо из браузера
+async function doPrint(){
+  setBusy(true);
+  try{
+    const blobs = await renderAll();
+    lastUrls.forEach(u => URL.revokeObjectURL(u));
+    lastUrls = [];
+    const area = $("printArea");
+    area.innerHTML = "";
+    blobs.forEach(b => {
+      const url = URL.createObjectURL(b);
+      lastUrls.push(url);
+      const d = el("div", {className: "sheet"});
+      const im = new Image();
+      im.src = url;
+      d.appendChild(im);
+      area.appendChild(d);
+    });
+    await Promise.all([...area.querySelectorAll("img")].map(im => im.decode().catch(() => {})));
+    $("progress").textContent = "Отправка на принтер...";
+    await new Promise(r => setTimeout(r, 150));
+    window.print();
+  } finally {
+    $("progress").textContent = "";
+    setBusy(false);
+  }
+}
+
+// Экспорт всех выбранных в единый многостраничный PDF
+async function doPdf(){
+  setBusy(true);
+  try{
+    const blobs = await renderAll(), bytes = [];
+    for(const b of blobs) bytes.push(new Uint8Array(await b.arrayBuffer()));
+    $("progress").textContent = "Сборка файла PDF...";
+    await new Promise(r => setTimeout(r, 50));
+    downloadBlob(pdfFromJpegs(bytes, CW, CH), "Дипломы и сертификаты (" + blobs.length + " шт).pdf");
+  } finally {
+    $("progress").textContent = "";
+    setBusy(false);
+  }
+}
+
+$("print").onclick = doPrint;
+$("pdf").onclick = doPdf;
+
+// Поддержка чтения файлов Excel (.xlsx / .xls) и CSV
+async function handleFile(file){
+  if(!file) return;
+  $("dataMsg").className = "muted";
+  $("dataMsg").textContent = "Чтение файла " + file.name + "...";
+
+  const isExcel = /\.(xlsx|xls)$/i.test(file.name);
+  if(isExcel){
+    if(typeof XLSX === "undefined"){
+      $("dataMsg").className = "err";
+      $("dataMsg").textContent = "Библиотека XLSX не загружена. Проверьте интернет или сохраните файл в CSV.";
+      return;
+    }
+    try{
+      const buffer = await file.arrayBuffer();
+      const wb = XLSX.read(buffer, {type: "array"});
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(sheet, {header: 1, defval: ""});
+      const res = parseParticipants(rows);
+      if(res.error){
+        $("dataMsg").className = "err";
+        $("dataMsg").textContent = res.error;
+        return;
+      }
+      setData(res.list, file.name);
+    }catch(err){
+      $("dataMsg").className = "err";
+      $("dataMsg").textContent = "Ошибка при чтении Excel: " + err.message;
+    }
+  } else {
+    // CSV / TXT
+    const text = await file.text();
+    const res = parseParticipants(text);
+    if(res.error){
+      $("dataMsg").className = "err";
+      $("dataMsg").textContent = res.error;
+      return;
+    }
+    setData(res.list, file.name);
+  }
+}
+
+$("pickFile").onclick = () => $("file").click();
+$("file").onchange = e => {
+  handleFile(e.target.files[0]);
+  e.target.value = "";
+};
+
+// Drag and drop файлов
+const dropCard = $("dropCard");
+["dragenter","dragover"].forEach(ev => {
+  dropCard.addEventListener(ev, e => { e.preventDefault(); dropCard.classList.add("dragover"); });
+});
+["dragleave","drop"].forEach(ev => {
+  dropCard.addEventListener(ev, e => { e.preventDefault(); dropCard.classList.remove("dragover"); });
+});
+dropCard.addEventListener("drop", e => {
+  const f = e.dataTransfer.files[0];
+  if(f) handleFile(f);
+});
+
+</script>
+{% endblock %}

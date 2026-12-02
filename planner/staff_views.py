@@ -9,6 +9,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from . import reports
+from .certs_export import template_csv_bytes, template_xlsx_bytes
 from .models import Lesson, Request, Room, RoomWindow, ScheduleSettings, School, Teacher
 from .permissions import staff_required
 from .rules import CheckResult, DayState
@@ -327,3 +328,25 @@ def report(request, kind):
             "export_query": export_params.urlencode(),
         },
     )
+
+
+@staff_required
+def certs_print(request):
+    return render(request, "planner/staff/certs_print.html")
+
+
+@staff_required
+def certs_template_xlsx(request):
+    response = HttpResponse(
+        template_xlsx_bytes(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = 'attachment; filename="shablon-uchastniki.xlsx"'
+    return response
+
+
+@staff_required
+def certs_template_csv(request):
+    response = HttpResponse(template_csv_bytes(), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="shablon-uchastniki.csv"'
+    return response

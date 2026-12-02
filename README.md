@@ -88,6 +88,7 @@ python demo.py
 | `/staff/catalog/` | Корпуса, аудитории и их окна, преподаватели, мастер-классы, мероприятия и школы |
 | `/staff/report/day/`, `/staff/report/school/`, `/staff/report/teacher/` | Отчёты и Excel-выгрузки |
 | `/staff/settings/` | Минимальные перерывы, начало учебного года и шаг перетаскивания в сетке |
+| `/staff/certs/` | Печать дипломов и сертификатов из Excel/CSV (шаблоны: `template.xlsx`, `template.csv`) |
 | `/admin/` | Стандартная админка Django |
 
 ## Структура кода
@@ -100,6 +101,7 @@ python demo.py
 | [`planner/scheduler.py`](planner/scheduler.py), [`planner/rules.py`](planner/rules.py) | Автоматическое распределение и проверки размещения |
 | [`planner/staff_views.py`](planner/staff_views.py), [`planner/services.py`](planner/services.py), [`planner/signals.py`](planner/signals.py) | Сетка, ручные операции и обработка изменений окон |
 | [`planner/reports.py`](planner/reports.py) | Формирование отчётов и файлов Excel |
+| [`planner/certs_export.py`](planner/certs_export.py), [`planner/certs_schema.py`](planner/certs_schema.py) | Шаблоны списка участников для печати дипломов |
 
 ## Тесты
 

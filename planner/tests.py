@@ -589,3 +589,27 @@ class CatalogTests(StaffClient, TestCase):
         resp = self.client.post(f"/staff/catalog/room/{room.pk}/delete/", follow=True)
         self.assertContains(resp, "Нельзя удалить")
         self.assertTrue(Room.objects.filter(pk=room.pk).exists())
+
+
+class CertsTests(StaffClient, TestCase):
+    def test_certs_page_requires_staff(self):
+        self.client.logout()
+        self.assertEqual(self.client.get("/staff/certs/").status_code, 302)
+
+    def test_certs_page_renders(self):
+        resp = self.client.get("/staff/certs/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Печать дипломов")
+        self.assertContains(resp, "Скачать шаблон Excel")
+
+    def test_certs_template_xlsx(self):
+        resp = self.client.get("/staff/certs/template.xlsx")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("spreadsheetml", resp["Content-Type"])
+        self.assertGreater(len(resp.content), 100)
+
+    def test_certs_template_csv(self):
+        resp = self.client.get("/staff/certs/template.csv")
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.content.startswith(b"\xef\xbb\xbf"))
+        self.assertIn(b"\xd0\xa4\xd0\x98\xd0\x9e", resp.content)

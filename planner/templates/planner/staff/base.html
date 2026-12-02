@@ -6,6 +6,7 @@
     <a href="{% url 'planner:request_list' %}" class="{% if u == 'request_list' or u == 'request_detail' or u == 'request_create' %}active{% endif %}">Заявки</a>
     <a href="{% url 'planner:grid' %}" class="{% if u == 'grid' %}active{% endif %}">Сетка на день</a>
     <a href="{% url 'planner:report' 'day' %}" class="{% if u == 'report' %}active{% endif %}">Расписание</a>
+    <a href="{% url 'planner:certs_print' %}" class="{% if u == 'certs_print' %}active{% endif %}">Дипломы</a>
     <a href="{% url 'planner:catalog_index' %}" class="{% if u|slice:':7' == 'catalog' %}active{% endif %}">Справочники</a>
     <a href="{% url 'planner:schedule_settings' %}" class="{% if u == 'schedule_settings' %}active{% endif %}">Настройки</a>
   </nav>
