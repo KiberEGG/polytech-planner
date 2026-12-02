@@ -9,8 +9,8 @@ from dataclasses import dataclass, field
 
 from django.db import transaction
 
-from .models import Lesson, Request, Room
-from .rules import GAP, DayState, LessonInfo, RepeatIndex, Slot, room_suits, slot_from_lesson
+from .models import Lesson, Request, Room, ScheduleSettings
+from .rules import DayState, LessonInfo, RepeatIndex, Slot, room_suits, slot_from_lesson
 
 REASON_CAPACITY = "Группа не помещается ни в одну аудиторию площадки."
 REASON_PC = "Нет аудитории с нужным числом ПК."
@@ -47,13 +47,14 @@ class RunReport:
 
 class Scheduler:
     def __init__(self):
+        self.settings = ScheduleSettings.load()
         self.rooms = list(Room.objects.select_related("building"))
         self.sites = sorted({r.site for r in self.rooms})
         self._days = {}
 
     def day_state(self, date):
         if date not in self._days:
-            self._days[date] = DayState.load(date)
+            self._days[date] = DayState.load(date, settings=self.settings)
         return self._days[date]
 
     def run(self, requests=None):
@@ -93,7 +94,9 @@ class Scheduler:
         repeats = RepeatIndex.load(
             class_ids,
             [i.master_class.pk for i in infos.values()],
-            days[0].date,
+            min(day.date for day in days),
+            through_date=max(day.date for day in days),
+            settings=self.settings,
         )
         # Повтор: мастер-класс уже стоит в другой день — во всех доступных днях.
         candidates = []
@@ -165,7 +168,7 @@ class Scheduler:
         """Пробует поставить все занятия заявки в один день на одну площадку."""
         variant = Variant(day.date, site)
         base = self.day_state(day.date)
-        state = DayState(day.date, list(base.slots), base.windows)
+        state = DayState(day.date, base.slots, base.windows, settings=base.settings)
         site_rooms = [r for r in self.rooms if r.site == site]
 
         suitable = {}
@@ -249,11 +252,9 @@ class Scheduler:
                 points.add(max(w_start, day.start))
         if not points:
             return []
-        for s in state.slots:
-            if s.room_id == room.pk or s.request_id == info.request_id or (info.class_ids & s.class_ids):
-                points.add(s.end + GAP)
-            if info.teacher_id and s.teacher_id == info.teacher_id:
-                points.add(s.end)
+        for slot in state.slots:
+            for _, minutes in state.blocking_gaps(info, room, slot):
+                points.add(slot.end + datetime.timedelta(minutes=minutes))
         return sorted(p for p in points if day.start <= p < day.end)
 
 

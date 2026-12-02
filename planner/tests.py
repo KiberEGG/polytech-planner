@@ -10,9 +10,11 @@ from .models import (
     RequestDay,
     Room,
     RoomWindow,
+    ScheduleSettings,
     School,
     SchoolClass,
     Teacher,
+    academic_year_bounds,
 )
 from .scheduler import REASON_CAPACITY, REASON_PC, REASON_TEACHER, run_distribution
 from .services import accept_request, place_lesson, split_classes
@@ -350,6 +352,87 @@ class StaffApiTests(StaffClient, TestCase):
         res = self.post("/staff/api/windows", {"id": window.pk, "from": "13:00", "to": "17:00"})
         self.assertEqual(res["released"], 1)
         self.assertEqual(req.lessons.get().status, Lesson.Status.CONFLICT)
+
+
+class ScheduleSettingsTests(StaffClient, TestCase):
+    url = "/staff/settings/"
+    values = {
+        "group_gap_min": 20,
+        "teacher_gap_min": 25,
+        "room_gap_min": 0,
+        "grid_step_min": 7,
+        "academic_year_start_month": 10,
+        "academic_year_start_day": 15,
+    }
+
+    def test_staff_can_save_valid_settings(self):
+        self.assertContains(self.client.get(self.url), "Перерыв для преподавателя")
+        response = self.client.post(self.url, self.values)
+        self.assertRedirects(response, self.url)
+        settings = ScheduleSettings.load()
+        for field, value in self.values.items():
+            self.assertEqual(getattr(settings, field), value)
+        self.assertEqual(self.client.get("/staff/").context["data"]["grid_step_min"], 7)
+        self.assertEqual(
+            academic_year_bounds(D), (D, datetime.date(2027, 10, 14))
+        )
+        self.assertEqual(academic_year_bounds(D - datetime.timedelta(days=1))[0].year, 2025)
+
+    def test_rejects_negative_gap_and_invalid_annual_date(self):
+        response = self.client.post(self.url, {
+            **self.values,
+            "teacher_gap_min": -1,
+            "academic_year_start_month": 2,
+            "academic_year_start_day": 29,
+        })
+        errors = response.context["form"].errors
+        self.assertIn("teacher_gap_min", errors)
+        self.assertIn("academic_year_start_day", errors)
+        self.assertEqual(ScheduleSettings.load().teacher_gap_min, 0)
+
+    def test_non_staff_cannot_change_settings(self):
+        self.user.is_staff = False
+        self.user.save(update_fields=["is_staff"])
+        self.assertEqual(self.client.post(self.url, self.values).status_code, 302)
+        self.assertEqual(ScheduleSettings.load().group_gap_min, 10)
+
+    def test_scheduler_uses_longest_applicable_gap_and_allows_exact_boundary(self):
+        self.client.post(self.url, self.values)
+        room = self.room(self.av, "1")
+        teacher = Teacher.objects.create(full_name="Петров")
+        self.request([self.mc("Первый", teacher=teacher)])
+        second = self.request([self.mc("Второй", teacher=teacher)])
+        self.assertEqual(run_distribution().assigned, 2)
+        lesson = second.lessons.get()
+        self.assertEqual(lesson.start_at, dt("10:25"))
+
+        result = place_lesson(lesson, room, dt("10:19"), force=True)
+        self.assertTrue(any("Группа занята" in error and "20 мин" in error for error in result.errors))
+        self.assertTrue(any("Преподаватель занят" in error and "25 мин" in error for error in result.errors))
+        self.assertFalse(any("Аудитория" in error for error in result.errors))
+        self.assertFalse(place_lesson(lesson, room, dt("10:25")).errors)
+
+    def test_zero_room_gap_allows_unrelated_groups_to_use_one_room_in_a_row(self):
+        self.client.post(self.url, self.values)
+        self.room(self.av, "1")
+        self.request([self.mc("Первый")])
+        second = self.request([self.mc("Второй")], classes=[self.c9b])
+        self.assertEqual(run_distribution().assigned, 2)
+        self.assertEqual(second.lessons.get().start_at, dt("10:00"))
+
+    def test_teacher_reassignment_checks_break_between_rooms_and_groups(self):
+        self.client.post(self.url, self.values)
+        teacher = Teacher.objects.create(full_name="Петров")
+        first_room = self.room(self.av, "1")
+        second_room = self.room(self.av, "2")
+        first = self.request([self.mc("Первый", teacher=teacher)]).lessons.get()
+        second = self.request([self.mc("Второй")], classes=[self.c9b]).lessons.get()
+        self.assertTrue(place_lesson(first, first_room, dt("09:00")).ok)
+        self.assertTrue(place_lesson(second, second_room, dt("10:00")).ok)
+        url = f"/staff/api/lessons/{second.pk}/teacher"
+        self.assertFalse(self.post(url, {"teacher_id": teacher.pk})["ok"])
+        self.assertTrue(place_lesson(second, second_room, dt("10:25")).ok)
+        self.assertTrue(self.post(url, {"teacher_id": teacher.pk})["ok"])
 
 
 class ReportTests(StaffClient, TestCase):

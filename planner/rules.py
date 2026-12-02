@@ -12,9 +12,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 
-from .models import Lesson, MasterClass, Room, RoomWindow, academic_year_bounds
-
-GAP = datetime.timedelta(minutes=10)
+from .models import Lesson, MasterClass, Room, RoomWindow, ScheduleSettings, academic_year_bounds
 
 
 @dataclass
@@ -78,14 +76,15 @@ def same_group(info, slot):
 class DayState:
     """Занятия и окна аудиторий на один день."""
 
-    def __init__(self, date, slots=(), windows=None):
+    def __init__(self, date, slots=(), windows=None, *, settings=None):
         self.date = date
+        self.settings = settings if settings is not None else ScheduleSettings.load()
         self.slots = list(slots)
         # room_id -> [(start, end)]
         self.windows = windows if windows is not None else {}
 
     @classmethod
-    def load(cls, date, exclude_lesson_ids=()):
+    def load(cls, date, exclude_lesson_ids=(), *, settings=None):
         lessons = (
             Lesson.objects.filter(
                 start_at__date=date, room__isnull=False, status=Lesson.Status.ASSIGNED
@@ -98,7 +97,7 @@ class DayState:
         windows = defaultdict(list)
         for w in RoomWindow.objects.filter(date=date):
             windows[w.room_id].append((w.start, w.end))
-        return cls(date, slots, dict(windows))
+        return cls(date, slots, dict(windows), settings=settings)
 
     def add(self, slot):
         self.slots.append(slot)
@@ -115,25 +114,35 @@ class DayState:
         if self.fitting_window(room.pk, start, end) is None:
             errors.append(f"Занятие не помещается в окно аудитории {room.label}.")
         for slot in self.slots:
-            if slot.lesson_id == info.lesson_id:
-                continue
-            if slot.room_id == room.pk and _overlaps(start, end, slot.start, slot.end, GAP):
-                errors.append(
-                    f"Аудитория {room.label} занята {fmt_range(slot.start, slot.end)} "
-                    "(между занятиями нужно не меньше 10 минут)."
-                )
-            if (
-                info.teacher_id
-                and slot.teacher_id == info.teacher_id
-                and _overlaps(start, end, slot.start, slot.end)
-            ):
-                errors.append(f"Преподаватель занят {fmt_range(slot.start, slot.end)}.")
-            if same_group(info, slot) and _overlaps(start, end, slot.start, slot.end, GAP):
-                errors.append(
-                    f"Группа занята {fmt_range(slot.start, slot.end)} "
-                    "(на переход нужно не меньше 10 минут)."
-                )
+            for subject, minutes in self.blocking_gaps(info, room, slot):
+                if _overlaps(start, end, slot.start, slot.end, datetime.timedelta(minutes=minutes)):
+                    errors.append(self.conflict_message(subject, slot, minutes))
         return errors
+
+    def blocking_gaps(self, info, room, slot):
+        if slot.lesson_id == info.lesson_id:
+            return
+        if slot.room_id == room.pk:
+            yield f"Аудитория {room.label} занята", self.settings.room_gap_min
+        if info.teacher_id and slot.teacher_id == info.teacher_id:
+            yield "Преподаватель занят", self.settings.teacher_gap_min
+        if same_group(info, slot):
+            yield "Группа занята", self.settings.group_gap_min
+
+    @staticmethod
+    def conflict_message(subject, slot, minutes):
+        interval = f" (минимальный перерыв: {minutes} мин)" if minutes else ""
+        return f"{subject} {fmt_range(slot.start, slot.end)}{interval}."
+
+    def teacher_violations(self, teacher_id, lesson_id, start, end):
+        minutes = self.settings.teacher_gap_min
+        gap = datetime.timedelta(minutes=minutes)
+        return [
+            self.conflict_message("Преподаватель занят", slot, minutes)
+            for slot in self.slots
+            if teacher_id and slot.teacher_id == teacher_id and slot.lesson_id != lesson_id
+            and _overlaps(start, end, slot.start, slot.end, gap)
+        ]
 
     def group_slots(self, info):
         return [s for s in self.slots if s.lesson_id != info.lesson_id and same_group(info, s)]
@@ -161,17 +170,23 @@ def room_suits(info, room):
 class RepeatIndex:
     """Какие мастер-классы уже стоят у классов в этом учебном году."""
 
-    def __init__(self, entries=()):
+    def __init__(self, entries=(), *, settings=None):
+        self.settings = settings if settings is not None else ScheduleSettings.load()
         # (class_id, master_class_id) -> [(date, request_id)]
         self.entries = defaultdict(list)
         for class_id, mc_id, date, request_id in entries:
             self.entries[(class_id, mc_id)].append((date, request_id))
 
     @classmethod
-    def load(cls, class_ids, master_class_ids, around_date, exclude_lesson_ids=()):
+    def load(
+        cls, class_ids, master_class_ids, around_date, exclude_lesson_ids=(),
+        *, through_date=None, settings=None,
+    ):
+        settings = settings if settings is not None else ScheduleSettings.load()
         if not class_ids or not master_class_ids:
-            return cls()
-        year_start, year_end = academic_year_bounds(around_date)
+            return cls(settings=settings)
+        year_start, _ = academic_year_bounds(around_date, settings)
+        _, year_end = academic_year_bounds(through_date or around_date, settings)
         lessons = (
             Lesson.objects.filter(
                 status=Lesson.Status.ASSIGNED,
@@ -184,9 +199,8 @@ class RepeatIndex:
             .values_list("request__classes__id", "master_class_id", "start_at", "request_id")
         )
         return cls(
-            (cid, mc_id, start.date(), rid)
-            for cid, mc_id, start, rid in lessons
-            if cid in class_ids
+            ((cid, mc_id, start.date(), rid) for cid, mc_id, start, rid in lessons if cid in class_ids),
+            settings=settings,
         )
 
     def add(self, info, date):
@@ -197,12 +211,12 @@ class RepeatIndex:
         """Дата занятия, из-за которого это — повтор, или None."""
         if info.allow_repeat:
             return None
-        year = academic_year_bounds(date)
+        year = academic_year_bounds(date, self.settings)
         for cid in info.class_ids:
             for other_date, request_id in self.entries.get((cid, info.master_class.pk), ()):
                 if request_id == info.request_id or other_date == date:
                     continue
-                if academic_year_bounds(other_date) == year:
+                if academic_year_bounds(other_date, self.settings) == year:
                     return other_date
         return None
 
@@ -276,7 +290,8 @@ def check_placement(lesson, room, start, teacher_id=..., day_state=None):
         warnings.append("Другие занятия заявки стоят на другой площадке.")
 
     repeats = RepeatIndex.load(
-        info.class_ids, [info.master_class.pk], start.date(), exclude_lesson_ids=[lesson.pk]
+        info.class_ids, [info.master_class.pk], start.date(), exclude_lesson_ids=[lesson.pk],
+        settings=state.settings,
     )
     repeat_date = repeats.repeat_date(info, start.date())
     if repeat_date:

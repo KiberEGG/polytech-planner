@@ -3,7 +3,22 @@
 from django import forms
 
 from .forms import RequestForm, site_choices
-from .models import MasterClass, Request, RequestDay, School, SchoolClass
+from .models import MasterClass, Request, RequestDay, ScheduleSettings, School, SchoolClass
+
+
+class ScheduleSettingsForm(forms.ModelForm):
+    class Meta:
+        model = ScheduleSettings
+        fields = [
+            "group_gap_min", "teacher_gap_min", "room_gap_min", "grid_step_min",
+            "academic_year_start_month", "academic_year_start_day",
+        ]
+        help_texts = {
+            "group_gap_min": "0 — занятия могут идти подряд.",
+            "teacher_gap_min": "0 — занятия могут идти подряд.",
+            "room_gap_min": "0 — занятия могут идти подряд.",
+            "academic_year_start_day": "Дата используется при проверке повторных мастер-классов.",
+        }
 
 
 class ClassChoiceField(forms.ModelMultipleChoiceField):

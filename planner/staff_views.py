@@ -3,16 +3,18 @@
 import datetime
 import json
 
+from django.contrib import messages
 from django.http import Http404, HttpResponse, JsonResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from . import reports
-from .models import Lesson, Request, Room, RoomWindow, School, Teacher
+from .models import Lesson, Request, Room, RoomWindow, ScheduleSettings, School, Teacher
 from .permissions import staff_required
-from .rules import check_placement
+from .rules import CheckResult, DayState
 from .scheduler import run_distribution
 from .services import place_lesson, unplace_lesson
+from .staff_forms import ScheduleSettingsForm
 
 
 def parse_date(value, default=None):
@@ -51,6 +53,20 @@ LESSON_RELATED = ("master_class", "teacher", "request__school", "room__building"
 
 
 @staff_required
+def schedule_settings(request):
+    settings = ScheduleSettings.load()
+    if request.method == "POST":
+        form = ScheduleSettingsForm(request.POST, instance=settings)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Настройки расписания сохранены.")
+            return redirect("planner:schedule_settings")
+    else:
+        form = ScheduleSettingsForm(instance=settings)
+    return render(request, "planner/staff/schedule_settings.html", {"form": form})
+
+
+@staff_required
 def schedule_grid(request):
     date = parse_date(request.GET.get("date"))
     if date is None:
@@ -78,6 +94,7 @@ def schedule_grid(request):
     )
     data = {
         "date": date.isoformat(),
+        "grid_step_min": ScheduleSettings.load().grid_step_min,
         "rooms": [
             {
                 "id": r.pk,
@@ -167,14 +184,13 @@ def api_teacher(request, pk):
         lesson.save()
         lesson.refresh_from_db()
         return JsonResponse({"ok": True, "errors": [], "warnings": [], "lesson": lesson_json(lesson)})
-    result = check_placement(lesson, lesson.room, lesson.start_at, teacher_id)
-    # Смена преподавателя проверяет только его занятость; прочие предупреждения
-    # относятся к уже принятому размещению.
+    state = DayState.load(lesson.start_at.date(), exclude_lesson_ids=[lesson.pk])
+    errors = state.teacher_violations(teacher_id, lesson.pk, lesson.start_at, lesson.end_at)
+    result = CheckResult(errors, [])
     if not result.errors:
         lesson.teacher_id = teacher_id
         lesson.is_manual = True
         lesson.save()
-    result.warnings = []
     return _result(result, lesson, applied=not result.errors)
 
 

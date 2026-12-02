@@ -1,0 +1,14 @@
+{% extends "planner/staff/base.html" %}
+{% block title %}Настройки расписания{% endblock %}
+{% block content %}
+<div class="narrow-col">
+  <h1>Настройки расписания</h1>
+  <p>Перерывы проверяются между занятиями одного дня при автоматическом распределении и ручной правке. Сохранение настроек не переносит уже назначенные занятия.</p>
+  <form method="post" class="card">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}{% include "planner/_field.html" %}{% endfor %}
+    <div class="btn-row"><button type="submit">Сохранить</button></div>
+  </form>
+</div>
+{% endblock %}

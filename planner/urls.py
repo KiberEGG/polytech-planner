@@ -29,6 +29,7 @@ urlpatterns = [
     path("staff/catalog/<str:kind>/new/", catalog.catalog_edit, name="catalog_create"),
     path("staff/catalog/<str:kind>/<int:pk>/", catalog.catalog_edit, name="catalog_edit"),
     path("staff/catalog/<str:kind>/<int:pk>/delete/", catalog.catalog_delete, name="catalog_delete"),
+    path("staff/settings/", staff_views.schedule_settings, name="schedule_settings"),
     # Расписание.
     path("staff/", staff_views.schedule_grid, name="grid"),
     path("staff/report/<str:kind>/", staff_views.report, name="report"),

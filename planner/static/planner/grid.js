@@ -4,7 +4,7 @@
   const data = JSON.parse(document.getElementById("grid-data").textContent);
   const URLS = window.GRID_URLS;
   const PX = 3; // пикселей на минуту
-  const SNAP = 5; // шаг перетаскивания, минут
+  const SNAP = data.grid_step_min;
 
   const toMin = (hhmm) => {
     const [h, m] = hhmm.split(":").map(Number);
@@ -158,8 +158,9 @@
   function snapFromEvent(track, e, grabOffset) {
     const rect = track.getBoundingClientRect();
     const px = e.clientX - rect.left - grabOffset;
-    const min = dayStart + Math.round(px / PX / SNAP) * SNAP;
-    return Math.max(dayStart, Math.min(dayEnd - SNAP, min));
+    const step = Math.round(px / PX / SNAP);
+    const lastStep = Math.floor((dayEnd - dayStart - 1) / SNAP);
+    return dayStart + Math.max(0, Math.min(lastStep, step)) * SNAP;
   }
 
   function renderLesson(l) {

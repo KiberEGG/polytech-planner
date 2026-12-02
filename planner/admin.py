@@ -1,14 +1,28 @@
+from django import forms
 from django.contrib import admin, messages
 
 from . import models
+from .rules import DayState, LessonInfo
 from .scheduler import run_distribution
 from .services import accept_request, reject_request, sync_request_lessons
+from .staff_forms import ScheduleSettingsForm
 
 admin.site.site_header = "Планирование мастер-классов"
 admin.site.site_title = "Мастер-классы"
 admin.site.index_title = "Администрирование"
 # Ссылка «Открыть сайт» в админке ведёт в сетку расписания.
 admin.site.site_url = "/staff/"
+
+
+@admin.register(models.ScheduleSettings)
+class ScheduleSettingsAdmin(admin.ModelAdmin):
+    form = ScheduleSettingsForm
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(models.Building)
@@ -103,7 +117,56 @@ class RequestDayInline(admin.TabularInline):
     extra = 1
 
 
+class LessonAdminForm(forms.ModelForm):
+    class Meta:
+        model = models.Lesson
+        fields = "__all__"
+
+    def clean(self):
+        data = super().clean()
+        lesson = self.instance
+        start = data.get("start_at", lesson.start_at)
+        end = data.get("end_at", lesson.end_at)
+        status = data.get("status", lesson.status)
+        if status != models.Lesson.Status.ASSIGNED or not start or not end or start >= end:
+            return data
+
+        placement_fields = {"room", "start_at", "end_at", "request", "status"}
+        placement_changed = placement_fields.intersection(self.changed_data)
+        if not placement_changed and "teacher" not in self.changed_data:
+            return data
+
+        teacher = data.get("teacher")
+        master_class = data.get("master_class")
+        teacher_id = teacher.pk if teacher else None
+        if not lesson.pk and teacher is None and master_class:
+            teacher_id = master_class.teacher_id
+
+        state = DayState.load(start.date())
+        if placement_changed:
+            room = data.get("room")
+            request = data.get("request")
+            if not room or not request or not master_class:
+                return data
+            info = LessonInfo(
+                lesson_id=lesson.pk,
+                request_id=request.pk,
+                master_class=master_class,
+                teacher_id=teacher_id,
+                participants=request.participants,
+                class_ids=frozenset(request.classes.values_list("pk", flat=True)),
+                allow_repeat=request.allow_repeat,
+            )
+            errors = state.hard_violations(info, room, start, end)
+        else:
+            errors = state.teacher_violations(teacher_id, lesson.pk, start, end)
+        if errors:
+            raise forms.ValidationError(errors)
+        return data
+
+
 class LessonInline(admin.TabularInline):
+    form = LessonAdminForm
     model = models.Lesson
     extra = 0
     fields = [
@@ -182,6 +245,7 @@ class RequestAdmin(admin.ModelAdmin):
 
 @admin.register(models.Lesson)
 class LessonAdmin(admin.ModelAdmin):
+    form = LessonAdminForm
     list_display = [
         "master_class",
         "request",

@@ -1,12 +1,13 @@
 """Модели системы планирования мастер-классов.
 
-Тринадцать таблиц из концепции (раздел 9). Центральная — Lesson (занятие):
+Центральная таблица — Lesson (занятие):
 она связывает заявку, мастер-класс, аудиторию и преподавателя.
 """
 
 import datetime
 
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 # Корпуса на Б. Семёновской записываются через дефис: «В-509»,
@@ -446,7 +447,58 @@ class Lesson(models.Model):
         self.end_at = None
 
 
-def academic_year_bounds(day):
-    """Учебный год: с 1 сентября по 31 августа."""
-    start_year = day.year if day.month >= 9 else day.year - 1
-    return datetime.date(start_year, 9, 1), datetime.date(start_year + 1, 8, 31)
+class ScheduleSettings(models.Model):
+    """Общие параметры расписания, хранящиеся в одной записи."""
+
+    group_gap_min = models.PositiveSmallIntegerField(
+        "Перерыв для группы, мин", default=10, validators=[MaxValueValidator(1440)]
+    )
+    teacher_gap_min = models.PositiveSmallIntegerField(
+        "Перерыв для преподавателя, мин", default=0, validators=[MaxValueValidator(1440)]
+    )
+    room_gap_min = models.PositiveSmallIntegerField(
+        "Перерыв для аудитории, мин", default=10, validators=[MaxValueValidator(1440)]
+    )
+    grid_step_min = models.PositiveSmallIntegerField(
+        "Шаг перетаскивания в сетке, мин", default=5,
+        validators=[MinValueValidator(1), MaxValueValidator(60)],
+    )
+    academic_year_start_month = models.PositiveSmallIntegerField(
+        "Месяц начала учебного года", default=9,
+        validators=[MinValueValidator(1), MaxValueValidator(12)],
+    )
+    academic_year_start_day = models.PositiveSmallIntegerField(
+        "День начала учебного года", default=1,
+        validators=[MinValueValidator(1), MaxValueValidator(31)],
+    )
+
+    class Meta:
+        verbose_name = "Настройки расписания"
+        verbose_name_plural = "Настройки расписания"
+        constraints = [
+            models.CheckConstraint(condition=models.Q(pk=1), name="schedule_settings_singleton")
+        ]
+
+    @classmethod
+    def load(cls):
+        return cls.objects.get(pk=1)
+
+    def clean(self):
+        super().clean()
+        if self.academic_year_start_month is None or self.academic_year_start_day is None:
+            return
+        try:
+            datetime.date(2001, self.academic_year_start_month, self.academic_year_start_day)
+        except ValueError:
+            raise ValidationError({
+                "academic_year_start_day": "Укажите дату, которая существует каждый год."
+            })
+
+
+def academic_year_bounds(day, settings=None):
+    settings = settings if settings is not None else ScheduleSettings.load()
+    month_day = (settings.academic_year_start_month, settings.academic_year_start_day)
+    start_year = day.year - ((day.month, day.day) < month_day)
+    start = datetime.date(start_year, *month_day)
+    end = datetime.date(start_year + 1, *month_day) - datetime.timedelta(days=1)
+    return start, end
